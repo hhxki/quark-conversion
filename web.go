@@ -74,13 +74,17 @@ func syncLoginShares(ctx context.Context, s *state, account session) map[string]
 	return result
 }
 
-func web(s *state, address string, updates *officialUpdates) http.Handler {
+func web(s *state, address string) http.Handler {
 	sub, _ := fs.Sub(assets, "web")
 	mux := http.NewServeMux()
 	var loginMutex sync.Mutex
 	var activeQR *qrLogin
 	var qrRetry time.Time
-	updates.register(mux, s)
+	// Older Docker builds probe this endpoint before accepting the converter binary.
+	mux.HandleFunc("GET /api/v1/updates/status", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, http.StatusOK, map[string]bool{"configured": false})
+	})
+	registerShareUpdates(mux, s)
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 	mux.HandleFunc("GET /api/v1/settings", func(w http.ResponseWriter, r *http.Request) {
 		account, limit, e := s.config()

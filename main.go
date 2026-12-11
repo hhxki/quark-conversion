@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	dd := flags.String("data-dir", "", "数据目录")
 	var inputFile, limit, host, port *string
 	var jsonMode, fresh, attachAll *bool
-	var templateText, templateFile, quarkCLI string
+	var templateText, templateFile string
 	var shareTemplate *template.Template
 	switch args[0] {
 	case "login":
@@ -79,7 +79,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "serve":
 		host = flags.String("host", "0.0.0.0", "监听的 IPv4 地址或主机名")
 		port = flags.String("port", "8765", "监听端口，0 为自动分配")
-		flags.StringVar(&quarkCLI, "quark-cli", "", "夸克官方 quark-drive.cjs 的路径，用于手动更新")
+		flags.String("quark-cli", "", "已停用，仅兼容旧版部署参数")
 	}
 	if e := flags.Parse(args[1:]); e != nil {
 		if errors.Is(e, flag.ErrHelp) {
@@ -174,10 +174,6 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		if e != nil {
 			return 1, errors.New("--port 必须是 0 到 65535 的整数，0 为自动分配")
 		}
-		updates, e := openOfficialUpdates(quarkCLI)
-		if e != nil {
-			return 1, e
-		}
 		listenAddress := net.JoinHostPort(bindHost, strconv.FormatUint(portNumber, 10))
 		listener, e := net.Listen("tcp4", listenAddress)
 		if e != nil {
@@ -189,7 +185,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		if ctx.Err() != nil {
 			return 0, nil
 		}
-		server := &http.Server{Handler: web(s, listener.Addr().String(), updates), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+		server := &http.Server{Handler: web(s, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 		go func() {
 			<-ctx.Done()
 			shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)

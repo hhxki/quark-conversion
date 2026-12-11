@@ -32,9 +32,12 @@ type record struct {
 	FIDs            []string
 	Title           string
 	RecordedAt      int64
-	AttachmentsDone bool            `json:",omitempty"`
-	AttachmentCopy  *attachmentCopy `json:",omitempty"`
-	Attached        []attachedFile  `json:",omitempty"`
+	AttachmentsDone bool              `json:",omitempty"`
+	AttachmentCopy  *attachmentCopy   `json:",omitempty"`
+	Attached        []attachedFile    `json:",omitempty"`
+	UpdateTree      map[string]string `json:",omitempty"`
+	UpdateDirs      map[string]string `json:",omitempty"`
+	UpdatePending   *pendingUpdate    `json:",omitempty"`
 }
 
 type state struct {

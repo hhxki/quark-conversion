@@ -517,7 +517,7 @@ func TestHistoryRemovalAndRetest(t *testing.T) {
 	if err = b.s.set("session", session{Account: b.account, Cookie: "session=fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	handler := web(b.s, "127.0.0.1:8765", nil)
+	handler := web(b.s, "127.0.0.1:8765")
 	remove := func(addresses ...string) int {
 		data, _ := json.Marshal(map[string][]string{"sources": addresses})
 		request := httptest.NewRequest("POST", "http://127.0.0.1:8765/api/v1/history/remove", strings.NewReader(string(data)))
@@ -615,7 +615,7 @@ func TestMeasureUsesActualPageSize(t *testing.T) {
 	}
 }
 
-func TestUsesShareSummaryWithoutReadingChildDirectories(t *testing.T) {
+func TestUsesShareSummaryBeforeRecordingUpdateTree(t *testing.T) {
 	const exactSize = 27427364475
 	for _, tc := range []struct {
 		name, summaryHost, status string
@@ -630,13 +630,15 @@ func TestUsesShareSummaryWithoutReadingChildDirectories(t *testing.T) {
 			b, saves, _ := fixture(t)
 			b.limit = tc.limit
 			remote := b.q.http.Transport
+			childReads := 0
 			b.q.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
 				if tc.candidate && strings.HasSuffix(req.URL.Path, "/share/mypage/detail") {
 					return remoteReply(200, nil, `{"code":0,"data":{"list":[{"share_id":"old","title":"Project","share_url":"https://pan.quark.cn/s/ownlink"}]}}`), nil
 				}
 				if strings.HasSuffix(req.URL.Path, "/share/sharepage/detail") {
 					if req.URL.Query().Get("pdir_fid") != "0" {
-						t.Fatal("share size should not require reading any child directories")
+						childReads++
+						return remote.RoundTrip(req)
 					}
 					if req.URL.Host == tc.summaryHost {
 						return remoteReply(200, nil, `{"code":0,"metadata":{"_total":1},"data":{"share":{"size":`+strconv.FormatInt(exactSize, 10)+`},"list":[{"fid":"source-dir","file_name":"Project","dir":true,"size":0,"share_fid_token":"fixture-fid-token"}]}}`), nil
@@ -650,6 +652,9 @@ func TestUsesShareSummaryWithoutReadingChildDirectories(t *testing.T) {
 			}
 			if (row.Status == created) != (*saves == 1) || tc.candidate && len(row.Candidates) != 1 {
 				t.Fatalf("unexpected save or candidate: %+v, %d saves", row, *saves)
+			}
+			if childReads > 1 || (childReads == 1) != (tc.status == created) {
+				t.Fatalf("only a new transfer should read the child directory, got %d reads", childReads)
 			}
 		})
 	}
@@ -730,7 +735,7 @@ func TestAccountAvatarInSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := httptest.NewRecorder()
-	web(s, "127.0.0.1:8765", nil).ServeHTTP(res, httptest.NewRequest("GET", "http://127.0.0.1:8765/api/v1/settings", nil))
+	web(s, "127.0.0.1:8765").ServeHTTP(res, httptest.NewRequest("GET", "http://127.0.0.1:8765/api/v1/settings", nil))
 	var settings map[string]any
 	if err := json.Unmarshal(res.Body.Bytes(), &settings); err != nil {
 		t.Fatal(err)
@@ -780,7 +785,7 @@ func TestShareSyncBackfillsAccountAvatar(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := httptest.NewRecorder()
-	web(s, "127.0.0.1:8765", nil).ServeHTTP(res, httptest.NewRequest("GET", "http://127.0.0.1:8765/api/v1/settings", nil))
+	web(s, "127.0.0.1:8765").ServeHTTP(res, httptest.NewRequest("GET", "http://127.0.0.1:8765/api/v1/settings", nil))
 	var settings struct {
 		Nickname  string
 		AvatarURL string `json:"avatar_url"`
@@ -799,7 +804,7 @@ func TestLANWebRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.close)
-	handler := web(s, "0.0.0.0:8765", nil)
+	handler := web(s, "0.0.0.0:8765")
 	const local = "http://192.168.1.20:8765"
 	for _, tc := range []struct {
 		host, origin string
@@ -827,7 +832,7 @@ func TestLocalPreviewAndSettings(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Cleanup(s.close)
-	h := web(s, "127.0.0.1:8765", nil)
+	h := web(s, "127.0.0.1:8765")
 	send := func(path, origin, jsonBody string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:8765"+path, strings.NewReader(jsonBody))
 		req.Header.Set("Content-Type", "application/json")

@@ -20,7 +20,7 @@
 </div></header>
 <main class="wrap">
   <div class="heading"><div><h1>分享链接转换</h1><p>从分享文案或 TXT 提取链接，复用已有分享，或转存后生成新链接。</p></div><button id="settings" class="secondary">设置</button></div>
-  <nav aria-label="工作区"><button class="tab selected" data-view="work">转换</button><button class="tab" data-view="history">本地历史</button><button class="tab" data-view="shares">我的分享</button><button class="tab" data-view="updates">转存更新</button></nav>
+  <nav aria-label="工作区"><button class="tab selected" data-view="work">转换</button><button class="tab" data-view="history">本地历史</button><button class="tab" data-view="shares">分享记录</button></nav>
   <section id="work">
     <form id="convert-form" class="panel">
       <div class="panel-head"><label for="input">源分享</label><span id="limit-label" class="badge">上限 100G</span></div>
@@ -36,18 +36,10 @@
     </section>
   </section>
   <section id="history" class="panel" aria-label="本地历史" hidden></section>
-  <section id="shares" class="panel" aria-label="我的分享" hidden></section>
-  <section id="updates" class="panel" aria-labelledby="updates-title" hidden>
-    <div class="panel-head">
-      <h2 id="updates-title">转存更新</h2>
-      <div class="actions compact">
-        <button type="button" class="secondary" id="updates-prev" hidden>上一页</button>
-        <button type="button" class="secondary" id="updates-next" hidden>下一页</button>
-        <button type="button" id="updates-check" disabled>检查更新</button>
-      </div>
-    </div>
-    <p class="row-note" id="updates-status" role="status">使用夸克官方 CLI 已授权的账号检查更新。</p>
-    <div id="updates-list"></div>
+  <section id="shares" class="panel" aria-label="分享记录" hidden>
+    <div class="actions compact"><button type="button" class="secondary" id="check-share-updates">检查转存更新</button></div>
+    <p class="row-note" id="share-updates-status" role="status" hidden></p>
+    <div id="share-updates-results"></div>
   </section>
   <template id="record-list-template">
     <div class="panel-head history-heading">
@@ -87,15 +79,6 @@
 <dialog id="preview-dialog">
   <div class="panel-head"><h2>检测到的源链接</h2><button type="button" class="quiet close">关闭</button></div>
   <div id="preview-list"></div>
-</dialog>
-<dialog id="update-dialog">
-  <div class="panel-head"><h2 id="update-title">查看新增文件</h2><button type="button" class="quiet close">关闭</button></div>
-  <p class="row-note" id="update-status" role="status"></p>
-  <ul id="update-files"></ul>
-  <div class="actions compact">
-    <button type="button" class="secondary" id="update-next" hidden>查看更多</button>
-    <button type="button" id="update-apply" hidden>转存全部新增</button>
-  </div>
 </dialog>
 <dialog id="settings-dialog">
   <div class="panel-head"><h2>转换设置</h2><button type="button" class="quiet close" aria-label="关闭">关闭</button></div>

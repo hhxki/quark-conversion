@@ -660,8 +660,12 @@ type taskData struct {
 }
 
 func (q *quark) startSave(ctx context.Context, r remoteShare, target string) (taskData, error) {
-	fids, tokens := make([]string, 0, len(r.Root)), make([]string, 0, len(r.Root))
-	for _, x := range r.Root {
+	return q.saveEntries(ctx, r, "0", target, r.Root)
+}
+
+func (q *quark) saveEntries(ctx context.Context, r remoteShare, parent, target string, items []entry) (taskData, error) {
+	fids, tokens := make([]string, 0, len(items)), make([]string, 0, len(items))
+	for _, x := range items {
 		if x.Token == "" {
 			return taskData{}, errors.New("分享详情缺少项目转存令牌")
 		}
@@ -669,7 +673,7 @@ func (q *quark) startSave(ctx context.Context, r remoteShare, target string) (ta
 		tokens = append(tokens, x.Token)
 	}
 	return getData[taskData](q.call(ctx, "POST", "/share/sharepage/save", nil, map[string]any{
-		"fid_list": fids, "fid_token_list": tokens, "to_pdir_fid": target, "pwd_id": r.ID, "stoken": r.Token, "pdir_fid": "0", "scene": "link", "pdir_save_all": false, "exclude_fids": []string{},
+		"fid_list": fids, "fid_token_list": tokens, "to_pdir_fid": target, "pwd_id": r.ID, "stoken": r.Token, "pdir_fid": parent, "scene": "link", "pdir_save_all": false, "exclude_fids": []string{},
 	}))
 }
 

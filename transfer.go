@@ -35,6 +35,14 @@ func (b *batch) saveSource(ctx context.Context, src source, r result, remote rem
 		expected[i].Token = ""
 	}
 	rec := record{Phase: "submitting_save", SourceURL: originalSourceURL(src, ""), Title: remote.Title, Target: b.targetID, Before: ids(before), Expected: expected, Content: snapshot}
+	if snapshot.ExactPaths && len(snapshot.SourceIDs) > 0 {
+		rec.UpdateTree = snapshot.SourceIDs
+	} else if items, err := b.sourceTree(ctx, remote); err == nil && len(items) > 0 {
+		rec.UpdateTree = make(map[string]string, len(items))
+		for _, item := range items {
+			rec.UpdateTree[item.ID] = item.Path
+		}
+	}
 	if rec.Title == "" {
 		rec.Title = remote.Root[0].name()
 	}
@@ -215,6 +223,11 @@ func (b *batch) resume(ctx context.Context, src source, r result, rec record) re
 	link := d.link()
 	if link == "" {
 		return problem(r, errUncertain)
+	}
+	if len(rec.UpdateTree) > 0 && len(rec.Expected) == 1 && len(rec.FIDs) == 1 {
+		if dir, known := rec.Expected[0].directory(); known && dir {
+			rec.UpdateDirs = map[string]string{rec.Expected[0].ID: rec.FIDs[0]}
+		}
 	}
 	rec.Phase, rec.Link, rec.Before, rec.Expected = "complete", link, nil, nil
 	rec.SourceURL = originalSourceURL(src, rec.SourceURL)

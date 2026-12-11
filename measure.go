@@ -24,6 +24,7 @@ type contentSnapshot struct {
 	Strong     bool
 	ExactPaths bool
 	Items      map[string]fileMark
+	SourceIDs  map[string]string `json:"-"`
 }
 
 func (a contentSnapshot) same(b contentSnapshot) bool {
@@ -89,7 +90,7 @@ func measure(root []entry, limit int64, children func(string) ([]entry, error)) 
 	for _, e := range root {
 		queue = append(queue, item{entry: e})
 	}
-	snapshot := contentSnapshot{Strong: true, ExactPaths: true, Items: map[string]fileMark{}}
+	snapshot := contentSnapshot{Strong: true, ExactPaths: true, Items: map[string]fileMark{}, SourceIDs: map[string]string{}}
 	visited := map[string]bool{}
 	files := 0
 	for i := 0; i < len(queue); i++ {
@@ -99,6 +100,7 @@ func measure(root []entry, limit int64, children func(string) ([]entry, error)) 
 		}
 		visited[x.ID] = true
 		path := x.parent + "/" + x.name()
+		snapshot.SourceIDs[x.ID] = strings.TrimPrefix(path, "/")
 		if x.name() == "" || strings.Contains(x.name(), "/") {
 			snapshot.ExactPaths = false
 		}

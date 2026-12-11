@@ -40,7 +40,11 @@ async function api(path, data) {
   };
   const response = await fetch('/api/v1/' + path, options);
   const value = await response.json();
-  if (!response.ok || value.error) throw new Error(value.error || '请求失败');
+  if (!response.ok || value.error) {
+    const error = new Error(value.error || '请求失败');
+    error.status = response.status;
+    throw error;
+  }
   return value;
 }
 
@@ -264,7 +268,7 @@ function setupRecordPanel(name) {
   panel.append($('record-list-template').content.cloneNode(true));
   const field = name => panel.querySelector('[data-' + name + ']');
   const destroyLabel = isShares ? '取消分享并删除源文件' : '移除本地记录';
-  field('list-title').textContent = isShares ? '我的分享' : '本地历史';
+  field('list-title').textContent = isShares ? '分享记录' : '本地历史';
   field('date-heading').textContent = isShares ? '分享时间' : '记录时间';
   field('destroy').textContent = destroyLabel;
   field('export').hidden = !isShares;
@@ -410,7 +414,7 @@ function setupRecordPanel(name) {
     updateSelection();
   }
 
-  async function load(refresh = false) {
+  async function load(refresh = false, preserveSelection = false) {
     if (changing) return;
     const current = ++loadingVersion;
     status('正在读取…');
@@ -418,7 +422,14 @@ function setupRecordPanel(name) {
       const list = await api(name + (isShares && refresh ? '?refresh=1' : ''));
       if (current !== loadingVersion) return;
       records = list;
-      selection.clear();
+      if (preserveSelection) {
+        const available = new Set(records.map(key));
+        for (const id of selection) {
+          if (!available.has(id)) selection.delete(id);
+        }
+      } else {
+        selection.clear();
+      }
       renderList();
       status('');
     } catch (err) {
@@ -447,6 +458,85 @@ function setupRecordPanel(name) {
 }
 
 const recordPanels = {history: setupRecordPanel('history'), shares: setupRecordPanel('shares')};
+
+let updateScan = 0;
+const updateStatus = message => {
+  $('share-updates-status').textContent = message;
+  $('share-updates-status').hidden = !message;
+};
+
+function clearShareUpdates() {
+  updateScan++;
+  $('share-updates-results').replaceChildren();
+  updateStatus('');
+}
+
+function appendShareUpdate(item, preview, message) {
+  const row = document.createElement('details');
+  row.className = 'row';
+  const title = document.createElement('summary');
+  title.textContent = (item.title || item.id) + ' · ' + message;
+  row.append(title);
+  if (preview) {
+    const status = detail('');
+    const list = document.createElement('ul');
+    for (const path of preview.paths) {
+      const entry = document.createElement('li');
+      entry.textContent = path;
+      list.append(entry);
+    }
+    if (preview.paths.length) row.append(list);
+    if (preview.root_items) row.append(detail('根层新增会存到原转存目录，原有分享链接可能只包含原先选中的项目。'));
+    const apply = action(preview.pending ? '核对上次补存' : '补存新增', async () => {
+      if (!preview.pending && !window.confirm('将这些新增项目补存到原转存目录？')) return;
+      await api('updates/apply', {id: item.id, revision: preview.revision});
+      apply.hidden = true;
+      status.textContent = preview.pending ? '上次补存已核对，请重新检查。' : '新增项目已补存。';
+    }, message => { status.textContent = message + '。如有项目已经补存，请重新检查剩余项目。'; });
+    row.append(apply, status);
+  }
+  $('share-updates-results').append(row);
+}
+
+$('check-share-updates').onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  clearShareUpdates();
+  const scan = updateScan;
+  try {
+    updateStatus('正在读取可检查的转存记录…');
+    const records = await api('updates/list', {});
+    let changed = 0;
+    let failed = 0;
+    for (const [index, item] of records.entries()) {
+      if (scan !== updateScan) return;
+      updateStatus(`正在检查 ${index + 1} / ${records.length}…`);
+      try {
+        const preview = await api('updates/preview', {id: item.id});
+        if (scan !== updateScan) return;
+        if (preview.pending || preview.paths.length) {
+          changed++;
+          appendShareUpdate(item, preview, preview.pending ? '有待核对的补存' : `有 ${preview.paths.length} 项新增`);
+        }
+      } catch (err) {
+        if (scan !== updateScan) return;
+        failed++;
+        appendShareUpdate(item, null, err.message);
+        if (err.status === 429) {
+          updateStatus('检查已暂停。' + err.message);
+          return;
+        }
+      }
+    }
+    if (scan === updateScan) updateStatus(records.length
+      ? `已检查 ${records.length} 条，${changed} 条有更新或待核对，${failed} 条检查失败。`
+      : '暂无可检查的记录。新转存成功后会自动保存文件清单。');
+  } catch (err) {
+    if (scan === updateScan) updateStatus(err.message);
+  } finally {
+    button.disabled = false;
+  }
+};
 
 function resultRow(row, controls) {
   const el = document.createElement('div');
@@ -502,6 +592,7 @@ async function convert(text, fresh, reset, retest = false, attach = false) {
   running = true;
   $('convert').disabled = true;
   render();
+  let createdShare = false;
   try {
     const response = await fetch('/api/v1/convert?stream=1', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -514,6 +605,7 @@ async function convert(text, fresh, reset, retest = false, attach = false) {
       const item = JSON.parse(line);
       if (item.error) throw new Error(item.error);
       rows.set(item.source, item);
+      if (item.status === 'created' && item.link) createdShare = true;
     }
     for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
       const lines = (buffer + part).split('\n');
@@ -527,6 +619,7 @@ async function convert(text, fresh, reset, retest = false, attach = false) {
     running = false;
     $('convert').disabled = false;
     render();
+    if (createdShare && !$('shares').hidden) await recordPanels.shares.load(false, true);
   }
 }
 
@@ -615,107 +708,12 @@ $('download').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
 
-let updatesPage = 1;
-let selectedUpdate;
-let updatePage = 1;
-let updateDir = '';
-let updateDialogBusy = false;
-const showUpdateError = message => { $('updates-status').textContent = message; };
-const showUpdateDetail = message => { $('update-status').textContent = message; };
-
-async function loadUpdates(page) {
-  showUpdateError('正在查询夸克的转存更新…');
-  const data = await api('updates/list', {page});
-  updatesPage = page;
-  $('updates-prev').hidden = page <= 1;
-  $('updates-next').hidden = !data.has_next_page;
-  $('updates-list').replaceChildren(...data.items.map(item => {
-    const row = document.createElement('div');
-    row.className = 'row';
-    const header = document.createElement('div');
-    header.className = 'panel-head';
-    const title = link(item.share_url);
-    title.textContent = item.title || item.share_url;
-    header.append(title, action('查看新增', async () => {
-      selectedUpdate = item;
-      $('update-title').textContent = item.title || '查看新增文件';
-      $('update-dialog').showModal();
-      await runUpdateDialog(() => loadUpdateFiles(1));
-    }, showUpdateDetail));
-    row.append(header, detail(item.updated_at));
-    return row;
-  }));
-  showUpdateError(data.items.length ? '第 ' + page + ' 页' : '夸克没有返回待更新的转存分享。');
-}
-
-async function loadUpdateFiles(page) {
-  updateDir = '';
-  $('update-apply').hidden = true;
-  $('update-next').hidden = true;
-  showUpdateDetail('正在读取新增文件和上次转存目录…');
-  if (page === 1) $('update-files').replaceChildren();
-  const data = await api('updates/preview', {url: selectedUpdate.share_url, page});
-  updatePage = page;
-  updateDir = data.pdir_fid;
-  for (const item of data.files || []) {
-    const row = document.createElement('li');
-    row.textContent = [item.title, item.file_type, item.size > 0 ? fileSize(item.size) : ''].filter(Boolean).join(' · ');
-    $('update-files').append(row);
-  }
-  $('update-next').hidden = !data.has_next_page;
-  $('update-apply').hidden = !data.total || !updateDir;
-  showUpdateDetail(data.total ? '新增 ' + data.total + ' 项 · 转存到「' + (data.pdir_name || '上次转存目录') + '」' : '没有待转存的新增文件。');
-}
-
-async function runUpdateDialog(handler) {
-  updateDialogBusy = true;
-  const close = $('update-dialog').querySelector('.close');
-  close.disabled = true;
-  try { await handler(); }
-  finally {
-    close.disabled = false;
-    updateDialogBusy = false;
-  }
-}
-
-$('update-dialog').addEventListener('cancel', event => {
-  if (updateDialogBusy) event.preventDefault();
-});
-
-function bindUpdateAction(id, handler, onError) {
-  $(id).onclick = async () => {
-    $(id).disabled = true;
-    try { await handler(); } catch (err) { onError(err.message); }
-    finally { $(id).disabled = false; }
-  };
-}
-bindUpdateAction('updates-check', () => loadUpdates(1), showUpdateError);
-bindUpdateAction('updates-prev', () => loadUpdates(updatesPage - 1), showUpdateError);
-bindUpdateAction('updates-next', () => loadUpdates(updatesPage + 1), showUpdateError);
-bindUpdateAction('update-next', () => runUpdateDialog(() => loadUpdateFiles(updatePage + 1)), showUpdateDetail);
-bindUpdateAction('update-apply', () => runUpdateDialog(async () => {
-  $('update-apply').hidden = true;
-  $('update-next').hidden = true;
-  showUpdateDetail('正在转存新增文件…');
-  const data = await api('updates/apply', {url: selectedUpdate.share_url, dir_id: updateDir});
-  showUpdateDetail(data.message || '没有待转存的新增文件。');
-}), showUpdateDetail);
-
 async function selectView(view) {
-  for (const name of ['work', 'history', 'shares', 'updates']) {
+  for (const name of ['work', 'history', 'shares']) {
     $(name).hidden = name !== view;
   }
   document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('selected', tab.dataset.view === view));
-  if (view === 'work') return;
-  if (view === 'updates') {
-    try {
-      const status = await api('updates/status');
-      $('updates-check').disabled = !status.configured;
-      if (!status.configured) showUpdateError('启动时用 --quark-cli 指定夸克官方 CLI，即可检查转存更新。');
-    } catch (err) { showUpdateError(err.message); }
-    return;
-  }
-  return recordPanels[view].load();
+  if (view !== 'work') return recordPanels[view].load();
 }
 
 document.querySelectorAll('[data-view]').forEach(button => button.onclick = () => selectView(button.dataset.view));
@@ -752,6 +750,7 @@ $('login-form').onsubmit = async event => {
   catch (err) { $('login-status').textContent = err.message; }
 };
 async function finishLogin(state) {
+  clearShareUpdates();
   await loadConfig();
   $('account-dialog').close();
   if (state.share_sync_error) alertWork('已登录，同步我的分享失败。' + state.share_sync_error);
@@ -763,6 +762,7 @@ $('logout').onclick = async () => {
     rows.clear();
     recordPanels.history.clear();
     recordPanels.shares.clear();
+    clearShareUpdates();
     render();
     selectView('work');
     $('account-dialog').close();
